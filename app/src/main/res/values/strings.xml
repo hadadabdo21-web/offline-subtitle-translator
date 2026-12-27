@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">مترجم الفيديو أوفلاين</string>
+    <string name="notification_channel_name">خدمة الترجمة العائمة</string>
+    <string name="notification_channel_desc">عرض أزرار التحكم السريع بالترجمة العائمة وإبقاء الخدمة نشطة فوق الفيديو</string>
+    <string name="notif_action_pause">إيقاف مؤقت</string>
+    <string name="notif_action_resume">استئناف</string>
+    <string name="notif_action_lock">قفل اللمس</string>
+    <string name="notif_action_unlock">فتح القفل</string>
+    <string name="notif_action_stop">إيقاف</string>
+</resources>

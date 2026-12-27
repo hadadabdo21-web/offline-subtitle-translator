@@ -1,0 +1,56 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-debug-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Debug APK (arm64-v8a)
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK as Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Publish APK directly in GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-debug-apk
+          name: "مترجم الفيديو أوفلاين (APK جاهز للتثبيت)"
+          body: |
+            نسخة `app-debug.apk` مبنية تلقائياً عبر GitHub Actions لمعمارية `arm64-v8a` (مهيأة لهاتف Samsung Galaxy A53 5G).
+            - آخر تحديث: Build #${{ github.run_number }} (`${{ github.sha }}`)
+            - قم بتحميل ملف `app-debug.apk` مباشرة وتثبيته دون الحاجة لفك الضغط.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          make_latest: "true"
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
