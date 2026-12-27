@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.offline.subtitletranslator.data.AudioSourceMode
 import com.offline.subtitletranslator.data.DisplayMode
+import com.offline.subtitletranslator.data.LatencyMode
 import com.offline.subtitletranslator.data.SubtitleSettings
 import com.offline.subtitletranslator.ml.ModelDownloadState
 import com.offline.subtitletranslator.ml.TranslationModelState
@@ -112,6 +113,7 @@ fun MainScreen(
     onRequestBatteryExemption: () -> Unit,
     onDisplayModeChanged: (DisplayMode) -> Unit,
     onAudioSourceChanged: (AudioSourceMode) -> Unit,
+    onLatencyModeChanged: (LatencyMode) -> Unit,
     onFontSizeChanged: (Float) -> Unit,
     onBgOpacityChanged: (Float) -> Unit,
     onLandscapeOffsetChanged: (Int) -> Unit,
@@ -457,6 +459,56 @@ fun MainScreen(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Translation response speed (Low-Latency Mode)
+                    Text(
+                        text = "سرعة استجابة الترجمة",
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LatencyMode.entries.forEach { mode ->
+                            val selected = settings.latencyMode == mode
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onLatencyModeChanged(mode) },
+                                modifier = Modifier.weight(1f),
+                                label = {
+                                    Text(
+                                        text = mode.labelAr,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.Center
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AccentCyan.copy(alpha = 0.22f),
+                                    selectedLabelColor = AccentCyan
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = BorderSubtle,
+                                    selectedBorderColor = AccentCyan
+                                )
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = settings.latencyMode.descriptionAr,
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
 
                     Spacer(modifier = Modifier.height(14.dp))
 

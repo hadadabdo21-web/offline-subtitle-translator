@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onDisplayModeChanged = viewModel::setDisplayMode,
                     onAudioSourceChanged = viewModel::setAudioSourceMode,
+                    onLatencyModeChanged = viewModel::setLatencyMode,
                     onFontSizeChanged = viewModel::setFontSizeSp,
                     onBgOpacityChanged = viewModel::setBgOpacity,
                     onLandscapeOffsetChanged = viewModel::setLandscapeBottomOffsetDp,

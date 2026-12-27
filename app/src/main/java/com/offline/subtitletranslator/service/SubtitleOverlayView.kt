@@ -128,18 +128,26 @@ class SubtitleOverlayView(
         val trimmedEn = keepTailWords(english, maxWords = 18)
         val trimmedAr = keepTailWords(arabic, maxWords = 18)
 
-        englishTextView.text = trimmedEn
-        englishTextView.visibility =
-            if (displayMode == DisplayMode.BILINGUAL && trimmedEn.isNotEmpty()) View.VISIBLE else View.GONE
-
-        if (trimmedAr.isNotEmpty()) {
-            arabicTextView.text = trimmedAr
-        } else if (trimmedEn.isNotEmpty() && displayMode == DisplayMode.ARABIC_ONLY) {
-            arabicTextView.text = "جارٍ الترجمة..."
-        } else if (isPaused) {
-            arabicTextView.text = "الترجمة متوقفة مؤقتاً"
+        if (englishTextView.text?.toString() != trimmedEn) {
+            englishTextView.text = trimmedEn
+        }
+        val desiredEnVis = if (displayMode == DisplayMode.BILINGUAL && trimmedEn.isNotEmpty()) {
+            View.VISIBLE
         } else {
-            arabicTextView.text = "جاهز للاستماع..."
+            View.GONE
+        }
+        if (englishTextView.visibility != desiredEnVis) {
+            englishTextView.visibility = desiredEnVis
+        }
+
+        val desiredArabic = when {
+            trimmedAr.isNotEmpty() -> trimmedAr
+            trimmedEn.isNotEmpty() && displayMode == DisplayMode.ARABIC_ONLY -> "جارٍ الترجمة..."
+            isPaused -> "الترجمة متوقفة مؤقتاً"
+            else -> "جاهز للاستماع..."
+        }
+        if (arabicTextView.text?.toString() != desiredArabic) {
+            arabicTextView.text = desiredArabic
         }
 
         // Extra safety ellipsize for extreme word lengths

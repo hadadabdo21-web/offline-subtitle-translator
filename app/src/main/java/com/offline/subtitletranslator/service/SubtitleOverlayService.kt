@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -30,8 +31,10 @@ import com.offline.subtitletranslator.MainActivity
 import com.offline.subtitletranslator.R
 import com.offline.subtitletranslator.SubtitleApp
 import com.offline.subtitletranslator.audio.AudioCaptureEngine
+import com.offline.subtitletranslator.audio.SpeechSegment
 import com.offline.subtitletranslator.audio.VoskSpeechEngine
 import com.offline.subtitletranslator.data.AudioSourceMode
+import com.offline.subtitletranslator.data.LatencyMode
 import com.offline.subtitletranslator.data.SettingsRepository
 import com.offline.subtitletranslator.data.SubtitleSettings
 import com.offline.subtitletranslator.ml.TranslationManager
@@ -46,6 +49,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 
 class SubtitleOverlayService : Service() {
 
@@ -84,17 +88,21 @@ class SubtitleOverlayService : Service() {
 
     private var currentSettings = SubtitleSettings()
     private var currentAudioMode = AudioSourceMode.INTERNAL_AUDIO
+    private var activeLatencyMode = LatencyMode.BALANCED
     private var isPaused = false
     private var drmWarning = false
     private var lastEnglish = ""
     private var lastArabic = ""
+    private var lastTranslatedEnglish = ""
+    private var lastTranslatedWordCount = 0
+    private var lastPartialTranslateTimeMs = 0L
+    private val latestTranslationRequestId = AtomicLong(0L)
     private var lastOverlayHeight = 0
     private var lastIsLandscape: Boolean? = null
 
     private var settingsJob: Job? = null
     private var pipelineJob: Job? = null
     private var clearSubtitleJob: Job? = null
-    private var translateJob: Job? = null
 
     private var isForegroundStarted = false
     private var isDragging = false
@@ -247,10 +255,19 @@ class SubtitleOverlayService : Service() {
         settingsJob?.cancel()
         settingsJob = serviceScope.launch {
             currentSettings = settingsRepository.settingsFlow.first()
+            activeLatencyMode = currentSettings.latencyMode
             ensureOverlayAttached()
             settingsRepository.settingsFlow.collect { updated ->
                 val prev = currentSettings
                 currentSettings = updated
+
+                if (prev.latencyMode != updated.latencyMode) {
+                    activeLatencyMode = updated.latencyMode
+                    speechEngine?.applyLatencyMode(updated.latencyMode)
+                    lastPartialTranslateTimeMs = 0L
+                    lastTranslatedWordCount = 0
+                    lastTranslatedEnglish = ""
+                }
 
                 overlayView?.let { view ->
                     view.applySettings(updated)
@@ -478,9 +495,11 @@ class SubtitleOverlayService : Service() {
             }
 
             try {
+                val initialMode = settingsRepository.settingsFlow.first().latencyMode
+                activeLatencyMode = initialMode
                 withContext(Dispatchers.IO) {
                     val engine = VoskSpeechEngine(modelPath)
-                    engine.initialize()
+                    engine.initialize(initialMode)
                     speechEngine = engine
                 }
 
@@ -500,7 +519,7 @@ class SubtitleOverlayService : Service() {
                     mediaProjection = mediaProjection,
                     onAudioChunk = { buffer, length ->
                         val segment = speechEngine?.processAudio(buffer, length) ?: return@startCapture
-                        handleSpeechSegment(segment.text, segment.isFinal)
+                        mainHandler.post { handleSpeechSegment(segment) }
                     },
                     onDrmSilenceWarning = { showWarning ->
                         mainHandler.post {
@@ -526,11 +545,14 @@ class SubtitleOverlayService : Service() {
         }
     }
 
-    private fun handleSpeechSegment(english: String, isFinal: Boolean) {
-        if (isPaused || english.isBlank()) return
-        lastEnglish = english
+    private fun handleSpeechSegment(segment: SpeechSegment) {
+        if (isPaused) return
+        val candidate = segment.text.trim()
+        if (candidate.isEmpty()) return
 
-        mainHandler.post {
+        // Smooth instant English update (keeps previous Arabic visible to avoid flicker)
+        if (candidate != lastEnglish) {
+            lastEnglish = candidate
             overlayView?.updateSubtitles(
                 english = lastEnglish,
                 arabic = lastArabic,
@@ -541,28 +563,45 @@ class SubtitleOverlayService : Service() {
             ServiceStateHolder.update { it.copy(latestEnglish = lastEnglish) }
         }
 
-        translateJob?.cancel()
-        translateJob = serviceScope.launch {
-            val translated = translationManager.translate(english)
-            if (translated.isNotEmpty() && !isPaused) {
-                lastArabic = translated
-                overlayView?.updateSubtitles(
-                    english = lastEnglish,
-                    arabic = lastArabic,
-                    displayMode = currentSettings.displayMode,
-                    isPaused = isPaused,
-                    drmWarning = drmWarning
+        if (segment.isFinal) {
+            // Final utterance commits immediately to correct any partial guess
+            if (candidate != lastTranslatedEnglish || lastArabic.isEmpty()) {
+                launchTranslation(
+                    text = candidate,
+                    isFinal = true,
+                    totalWordCount = segment.totalWordCount
                 )
-                ServiceStateHolder.update { it.copy(latestArabic = lastArabic) }
+            }
+            // Reset partial throttling window for the next utterance
+            lastPartialTranslateTimeMs = 0L
+            lastTranslatedWordCount = 0
+        } else if (activeLatencyMode.enablePartials && candidate != lastTranslatedEnglish) {
+            val now = SystemClock.elapsedRealtime()
+            val elapsedMs = now - lastPartialTranslateTimeMs
+            val addedWords = (segment.totalWordCount - lastTranslatedWordCount).coerceAtLeast(0)
+            val shouldTranslate = lastPartialTranslateTimeMs == 0L ||
+                elapsedMs >= activeLatencyMode.partialThrottleMs ||
+                addedWords >= activeLatencyMode.minNewWords
+
+            if (shouldTranslate) {
+                launchTranslation(
+                    text = candidate,
+                    isFinal = false,
+                    totalWordCount = segment.totalWordCount
+                )
             }
         }
 
         clearSubtitleJob?.cancel()
-        if (isFinal) {
+        if (segment.isFinal) {
             clearSubtitleJob = serviceScope.launch {
                 delay(4800L)
+                latestTranslationRequestId.incrementAndGet()
                 lastEnglish = ""
                 lastArabic = ""
+                lastTranslatedEnglish = ""
+                lastTranslatedWordCount = 0
+                lastPartialTranslateTimeMs = 0L
                 overlayView?.updateSubtitles(
                     english = "",
                     arabic = "",
@@ -575,10 +614,44 @@ class SubtitleOverlayService : Service() {
         }
     }
 
+    private fun launchTranslation(
+        text: String,
+        isFinal: Boolean,
+        totalWordCount: Int
+    ) {
+        val requestId = latestTranslationRequestId.incrementAndGet()
+        lastTranslatedEnglish = text
+        if (!isFinal) {
+            lastPartialTranslateTimeMs = SystemClock.elapsedRealtime()
+            lastTranslatedWordCount = totalWordCount
+        }
+
+        serviceScope.launch {
+            val translated = translationManager.translate(text)
+            // Anti-Stale Sequence Guard: discard older ML Kit responses that arrive out of order
+            if (requestId != latestTranslationRequestId.get()) return@launch
+            if (translated.isNotEmpty() && !isPaused) {
+                lastArabic = translated
+                overlayView?.updateSubtitles(
+                    english = lastEnglish,
+                    arabic = lastArabic,
+                    displayMode = currentSettings.displayMode,
+                    isPaused = isPaused,
+                    drmWarning = drmWarning
+                )
+                ServiceStateHolder.update { it.copy(latestArabic = lastArabic) }
+            }
+        }
+    }
+
     private fun togglePause() {
         isPaused = !isPaused
         audioCaptureEngine.setPaused(isPaused)
         if (isPaused) {
+            latestTranslationRequestId.incrementAndGet()
+            lastTranslatedEnglish = ""
+            lastTranslatedWordCount = 0
+            lastPartialTranslateTimeMs = 0L
             speechEngine?.reset()
         }
         overlayView?.updateSubtitles(
@@ -706,8 +779,11 @@ class SubtitleOverlayService : Service() {
 
     private fun stopServiceGracefully() {
         mainHandler.removeCallbacksAndMessages(null)
+        latestTranslationRequestId.incrementAndGet()
+        lastTranslatedEnglish = ""
+        lastTranslatedWordCount = 0
+        lastPartialTranslateTimeMs = 0L
         pipelineJob?.cancel()
-        translateJob?.cancel()
         clearSubtitleJob?.cancel()
         settingsJob?.cancel()
         unregisterOrientationWatcher()

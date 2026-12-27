@@ -21,6 +21,7 @@ class SettingsRepository(private val context: Context) {
     private object Keys {
         val DISPLAY_MODE = stringPreferencesKey("display_mode")
         val AUDIO_SOURCE = stringPreferencesKey("audio_source")
+        val LATENCY_MODE = stringPreferencesKey("latency_mode")
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val BG_OPACITY = floatPreferencesKey("bg_opacity")
         val LANDSCAPE_BOTTOM_OFFSET_DP = intPreferencesKey("landscape_bottom_offset_dp")
@@ -44,9 +45,14 @@ class SettingsRepository(private val context: Context) {
             ?.let { runCatching { AudioSourceMode.valueOf(it) }.getOrNull() }
             ?: AudioSourceMode.INTERNAL_AUDIO
 
+        val latencyMode = prefs[Keys.LATENCY_MODE]
+            ?.let { runCatching { LatencyMode.valueOf(it) }.getOrNull() }
+            ?: LatencyMode.BALANCED
+
         SubtitleSettings(
             displayMode = displayMode,
             audioSourceMode = audioSource,
+            latencyMode = latencyMode,
             fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 18f).coerceIn(13f, 30f),
             bgOpacity = (prefs[Keys.BG_OPACITY] ?: 0.78f).coerceIn(0.2f, 0.95f),
             landscapeBottomOffsetDp = (prefs[Keys.LANDSCAPE_BOTTOM_OFFSET_DP] ?: 84).coerceIn(16, 180),
@@ -68,6 +74,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAudioSourceMode(mode: AudioSourceMode) {
         context.subtitleDataStore.edit { it[Keys.AUDIO_SOURCE] = mode.name }
+    }
+
+    suspend fun setLatencyMode(mode: LatencyMode) {
+        context.subtitleDataStore.edit { it[Keys.LATENCY_MODE] = mode.name }
     }
 
     suspend fun setFontSizeSp(sizeSp: Float) {

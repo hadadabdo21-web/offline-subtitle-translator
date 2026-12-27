@@ -12,8 +12,8 @@ android {
         applicationId = "com.offline.subtitletranslator"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1"
 
         ndk {
             // Optimized for Samsung Galaxy A53 5G (arm64-v8a) to reduce APK size and build time

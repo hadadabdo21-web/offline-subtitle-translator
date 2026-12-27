@@ -114,6 +114,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepository.setAudioSourceMode(mode) }
     }
 
+    fun setLatencyMode(mode: com.offline.subtitletranslator.data.LatencyMode) {
+        viewModelScope.launch { settingsRepository.setLatencyMode(mode) }
+    }
+
     fun setFontSizeSp(sizeSp: Float) {
         viewModelScope.launch { settingsRepository.setFontSizeSp(sizeSp) }
     }

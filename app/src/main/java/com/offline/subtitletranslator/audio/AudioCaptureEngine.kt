@@ -23,7 +23,10 @@ class AudioCaptureEngine {
         const val SAMPLE_RATE = 16000
         private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
-        private const val CHUNK_BYTES = 4096 // ~128ms of 16kHz 16-bit mono PCM
+        // 100ms of 16kHz 16-bit mono PCM (1600 Short samples = 3200 bytes) for low-latency Vosk feeding
+        private const val READ_CHUNK_BYTES = 3200
+        // Keep internal AudioRecord ring buffer generously sized to prevent audio dropouts/stuttering
+        private const val INTERNAL_BUFFER_CHUNK_MULTIPLIER = 8
         private const val SILENCE_THRESHOLD_AMPLITUDE = 15
         private const val SILENCE_WARNING_MS = 9000L
     }
@@ -49,9 +52,12 @@ class AudioCaptureEngine {
         if (minBufSize <= 0) {
             throw IllegalStateException("تعذر تحديد حجم الذاكرة المؤقتة للصوت")
         }
-        val bufferSize = maxOf(minBufSize * 2, CHUNK_BYTES * 4)
+        val internalBufferSize = maxOf(
+            minBufSize * 2,
+            READ_CHUNK_BYTES * INTERNAL_BUFFER_CHUNK_MULTIPLIER
+        )
 
-        val record = buildAudioRecord(mode, mediaProjection, bufferSize)
+        val record = buildAudioRecord(mode, mediaProjection, internalBufferSize)
             ?: throw IllegalStateException("تعذر تهيئة مصدر الصوت المحدد")
 
         if (record.state != AudioRecord.STATE_INITIALIZED) {
@@ -60,7 +66,7 @@ class AudioCaptureEngine {
         }
 
         audioRecord = record
-        val buffer = ByteArray(CHUNK_BYTES)
+        val readBuffer = ByteArray(READ_CHUNK_BYTES)
         var silentSinceMs = 0L
         var warningShown = false
 
@@ -71,7 +77,7 @@ class AudioCaptureEngine {
             }
 
             while (currentCoroutineContext().isActive) {
-                val read = record.read(buffer, 0, buffer.size)
+                val read = record.read(readBuffer, 0, readBuffer.size)
                 if (read > 0) {
                     if (isPaused) {
                         silentSinceMs = 0L
@@ -80,7 +86,7 @@ class AudioCaptureEngine {
 
                     // Check for DRM-blocked silence on internal audio capture
                     if (mode == AudioSourceMode.INTERNAL_AUDIO) {
-                        val peak = estimatePeakAmplitude(buffer, read)
+                        val peak = estimatePeakAmplitude(readBuffer, read)
                         val now = System.currentTimeMillis()
                         if (peak < SILENCE_THRESHOLD_AMPLITUDE) {
                             if (silentSinceMs == 0L) {
@@ -98,7 +104,7 @@ class AudioCaptureEngine {
                         }
                     }
 
-                    onAudioChunk(buffer, read)
+                    onAudioChunk(readBuffer, read)
                 } else if (read < 0) {
                     Log.w(TAG, "AudioRecord.read returned error code: $read")
                 }
