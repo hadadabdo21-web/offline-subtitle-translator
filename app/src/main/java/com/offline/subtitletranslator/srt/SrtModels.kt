@@ -5,18 +5,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class SrtProviderType(val labelAr: String) {
-    OPENAI_COMPATIBLE("OpenAI / Groq"),
-    GEMINI("Gemini API")
-}
-
-enum class MovieLanguage(val code: String?, val labelAr: String) {
-    AUTO(null, "كشف تلقائي"),
-    ENGLISH("en", "الإنجليزية"),
-    TURKISH("tr", "التركية"),
-    KOREAN("ko", "الكورية"),
-    SPANISH("es", "الإسبانية"),
-    FRENCH("fr", "الفرنسية")
+enum class MovieLanguage(val code: String, val labelAr: String, val translateToEnglish: Boolean) {
+    AUTO("auto", "كشف تلقائي", true),
+    ENGLISH("en", "الإنجليزية", false),
+    TURKISH("tr", "التركية", true),
+    KOREAN("ko", "الكورية", true),
+    SPANISH("es", "الإسبانية", true),
+    FRENCH("fr", "الفرنسية", true)
 }
 
 data class AudioTrackInfo(
@@ -49,43 +44,26 @@ data class SrtCue(
     val text: String
 )
 
-data class SrtApiConfig(
-    val providerType: SrtProviderType = SrtProviderType.OPENAI_COMPATIBLE,
-    val openAiBaseUrl: String = "",
-    val openAiApiKey: String = "",
-    val openAiTranscriptionModel: String = "",
-    val openAiTranslationModel: String = "",
-    val geminiApiKey: String = "",
-    val geminiModel: String = "",
-    val chunkMinutes: Int = 5,
+data class OfflineSrtSettings(
+    val activeModelFileName: String = "",
+    val chunkSeconds: Int = 90,
     val overlapSeconds: Int = 2,
     val lastLanguage: MovieLanguage = MovieLanguage.AUTO
-) {
-    val isReadyForExtraction: Boolean
-        get() = when (providerType) {
-            SrtProviderType.OPENAI_COMPATIBLE ->
-                openAiBaseUrl.isNotBlank() &&
-                    openAiApiKey.isNotBlank() &&
-                    openAiTranscriptionModel.isNotBlank() &&
-                    openAiTranslationModel.isNotBlank()
-
-            SrtProviderType.GEMINI ->
-                geminiApiKey.isNotBlank() && geminiModel.isNotBlank()
-        }
-}
+)
 
 data class ResumeCheckpointInfo(
     val fingerprint: String,
     val completedChunks: Int,
     val totalChunks: Int,
     val selectedTrackIndex: Int,
-    val languageCode: String?
+    val languageCode: String
 )
 
 enum class SrtJobPhase {
     IDLE,
     EXTRACTING_AUDIO,
-    PROCESSING_CHUNKS,
+    TRANSCRIBING_WHISPER,
+    TRANSLATING_ARABIC,
     STITCHING,
     COMPLETED,
     CANCELLED,
@@ -94,7 +72,7 @@ enum class SrtJobPhase {
 
 data class SrtJobState(
     val phase: SrtJobPhase = SrtJobPhase.IDLE,
-    val statusText: String = "جاهز لاختيار فيلم واستخراج ملف SRT عربي",
+    val statusText: String = "جاهز لاستخراج ملف SRT عربي أوفلاين بالكامل",
     val currentChunk: Int = 0,
     val totalChunks: Int = 0,
     val completedChunks: Int = 0,
@@ -108,7 +86,8 @@ data class SrtJobState(
 ) {
     val isRunning: Boolean
         get() = phase == SrtJobPhase.EXTRACTING_AUDIO ||
-            phase == SrtJobPhase.PROCESSING_CHUNKS ||
+            phase == SrtJobPhase.TRANSCRIBING_WHISPER ||
+            phase == SrtJobPhase.TRANSLATING_ARABIC ||
             phase == SrtJobPhase.STITCHING
 }
 

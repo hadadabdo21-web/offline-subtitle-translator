@@ -1,26 +1,20 @@
 package com.offline.subtitletranslator.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,22 +23,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -57,19 +48,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,21 +63,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.offline.subtitletranslator.srt.InstalledWhisperModel
 import com.offline.subtitletranslator.srt.MovieLanguage
+import com.offline.subtitletranslator.srt.OfflineSrtSettings
 import com.offline.subtitletranslator.srt.ResumeCheckpointInfo
 import com.offline.subtitletranslator.srt.SelectedMediaInfo
-import com.offline.subtitletranslator.srt.SrtApiConfig
 import com.offline.subtitletranslator.srt.SrtJobPhase
 import com.offline.subtitletranslator.srt.SrtJobState
 import com.offline.subtitletranslator.srt.SrtParserAndStitcher
-import com.offline.subtitletranslator.srt.SrtProviderType
+import com.offline.subtitletranslator.srt.WhisperDownloadState
+import com.offline.subtitletranslator.srt.WhisperModelManager
+import com.offline.subtitletranslator.srt.WhisperModelPreset
 import com.offline.subtitletranslator.ui.theme.AccentCyan
 import com.offline.subtitletranslator.ui.theme.BorderSubtle
 import com.offline.subtitletranslator.ui.theme.CardSurface
@@ -104,55 +91,37 @@ import com.offline.subtitletranslator.ui.theme.WarningAmber
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class ModelPickerTarget {
-    OPENAI_TRANSCRIPTION,
-    OPENAI_TRANSLATION,
-    GEMINI
-}
-
 @Composable
 fun SrtScreen(
-    config: SrtApiConfig,
+    settings: OfflineSrtSettings,
     jobState: SrtJobState,
+    installedModels: List<InstalledWhisperModel>,
+    modelOpState: WhisperDownloadState,
+    mlKitReady: Boolean,
     selectedMedia: SelectedMediaInfo?,
     isInspectingMedia: Boolean,
     resumeInfo: ResumeCheckpointInfo?,
-    availableModels: List<String>,
-    isFetchingModels: Boolean,
-    connectionStatus: String?,
     uiNotice: String?,
+    onImportModelClicked: () -> Unit,
+    onDownloadPreset: (WhisperModelPreset) -> Unit,
+    onCancelModelOp: () -> Unit,
+    onSelectActiveModel: (String) -> Unit,
+    onDeleteModel: (String) -> Unit,
     onPickMediaClicked: () -> Unit,
     onAudioTrackSelected: (Int) -> Unit,
     onLanguageSelected: (MovieLanguage) -> Unit,
-    onChunkMinutesChanged: (Int) -> Unit,
-    onProviderTypeSelected: (SrtProviderType) -> Unit,
-    onSaveOpenAiSettings: (String, String, String, String) -> Unit,
-    onSaveGeminiSettings: (String, String) -> Unit,
-    onTestConnection: (SrtProviderType, String, String) -> Unit,
+    onChunkSecondsChanged: (Int) -> Unit,
     onStartExtraction: (Boolean) -> Unit,
     onCancelExtraction: () -> Unit,
     onSaveSrtClicked: () -> Unit,
     onShareSrtClicked: () -> Unit,
     onDismissNotice: () -> Unit,
+    onDismissModelError: () -> Unit,
     onDismissError: () -> Unit
 ) {
-    var apiSectionExpanded by remember { mutableStateOf(!config.isReadyForExtraction) }
-    var openAiBaseUrl by remember(config.openAiBaseUrl) { mutableStateOf(config.openAiBaseUrl) }
-    var openAiKey by remember(config.openAiApiKey) { mutableStateOf(config.openAiApiKey) }
-    var openAiTransModel by remember(config.openAiTranscriptionModel) {
-        mutableStateOf(config.openAiTranscriptionModel)
-    }
-    var openAiTranslateModel by remember(config.openAiTranslationModel) {
-        mutableStateOf(config.openAiTranslationModel)
-    }
-    var geminiKey by remember(config.geminiApiKey) { mutableStateOf(config.geminiApiKey) }
-    var geminiModel by remember(config.geminiModel) { mutableStateOf(config.geminiModel) }
-    var showApiKey by remember { mutableStateOf(false) }
-    var modelPickerTarget by remember { mutableStateOf<ModelPickerTarget?>(null) }
-
-    LaunchedEffect(config.isReadyForExtraction) {
-        if (!config.isReadyForExtraction) apiSectionExpanded = true
-    }
+    val hasInstalledModel = installedModels.isNotEmpty()
+    val modelBusy = modelOpState is WhisperDownloadState.Downloading || modelOpState is WhisperDownloadState.Importing
+    val readyToRun = selectedMedia != null && hasInstalledModel && mlKitReady
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(
@@ -166,247 +135,239 @@ fun SrtScreen(
             uiNotice?.let { msg ->
                 SrtBanner(message = msg, color = AccentCyan, onDismiss = onDismissNotice)
             }
+            if (modelOpState is WhisperDownloadState.Error) {
+                SrtBanner(message = modelOpState.message, color = DangerRed, onDismiss = onDismissModelError)
+            }
             jobState.errorMessage?.let { err ->
                 SrtBanner(message = err, color = DangerRed, onDismiss = onDismissError)
             }
 
-            // 1. API Provider Settings Card
-            SrtCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { apiSectionExpanded = !apiSectionExpanded },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+            // 1. Offline Badge & Local ML Kit Check
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SuccessGreen.copy(alpha = 0.10f))
+                    .border(1.dp, SuccessGreen.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (mlKitReady) Icons.Rounded.CheckCircle else Icons.Rounded.Translate,
+                    contentDescription = null,
+                    tint = if (mlKitReady) SuccessGreen else WarningAmber,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (mlKitReady) {
+                        "يعمل أوفلاين 100% محلياً (whisper.cpp + ML Kit EN → AR) بدون أي مفتاح API."
+                    } else {
+                        "ملاحظة: حمّل حزمة ML Kit (EN → AR) لمرة واحدة من تبويب «ترجمة لايف» لتفعيل الترجمة للعربي."
+                    },
+                    color = TextPrimary,
+                    fontSize = 11.5.sp
+                )
+            }
+
+            // 2. Local Whisper Model Management Card (Manual import + Optional 1-time download)
+            SrtCard(title = "ملف الموديل المحلي (whisper.cpp)", icon = Icons.Rounded.Memory) {
+                // Manual import button (prominent)
+                Button(
+                    onClick = onImportModelClicked,
+                    enabled = !modelBusy && !jobState.isRunning,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CardSurfaceVariant,
+                        contentColor = TextPrimary
+                    ),
+                    border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Key,
-                            contentDescription = null,
-                            tint = AccentCyan,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = "إعدادات مزوّد الـ API",
-                                color = TextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (config.isReadyForExtraction) {
-                                    "مجهّز (${config.providerType.labelAr}) • مشفّر محلياً"
-                                } else {
-                                    "أدخل مفتاح API الخاص بك للبدء"
-                                },
-                                color = if (config.isReadyForExtraction) SuccessGreen else WarningAmber,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = if (apiSectionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = TextSecondary
+                    Icon(Icons.Rounded.UploadFile, null, tint = AccentCyan, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "اختر ملف الموديل (.bin) من الهاتف",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
-                AnimatedVisibility(visible = apiSectionExpanded) {
-                    Column(
-                        modifier = Modifier.padding(top = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Active model download / import progress
+                when (modelOpState) {
+                    is WhisperDownloadState.Downloading -> {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CardSurfaceVariant.copy(alpha = 0.6f))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            SrtProviderType.entries.forEach { type ->
-                                val selected = config.providerType == type
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { onProviderTypeSelected(type) },
-                                    modifier = Modifier.weight(1f),
-                                    label = {
-                                        Text(
-                                            text = type.labelAr,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            textAlign = TextAlign.Center
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = AccentCyan.copy(alpha = 0.22f),
-                                        selectedLabelColor = AccentCyan
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = selected,
-                                        borderColor = BorderSubtle,
-                                        selectedBorderColor = AccentCyan
-                                    )
-                                )
-                            }
-                        }
-
-                        if (config.providerType == SrtProviderType.OPENAI_COMPATIBLE) {
-                            LtrTextField(
-                                value = openAiBaseUrl,
-                                onValueChange = { openAiBaseUrl = it },
-                                label = "Base URL",
-                                placeholder = "https://api.groq.com/openai/v1"
-                            )
-                            LtrTextField(
-                                value = openAiKey,
-                                onValueChange = { openAiKey = it },
-                                label = "API Key",
-                                placeholder = "أدخل مفتاح OpenAI أو Groq",
-                                isSecret = !showApiKey,
-                                trailing = {
-                                    IconButton(onClick = { showApiKey = !showApiKey }) {
-                                        Icon(
-                                            imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                            contentDescription = null,
-                                            tint = TextSecondary
-                                        )
-                                    }
-                                }
-                            )
-                            LtrTextField(
-                                value = openAiTransModel,
-                                onValueChange = { openAiTransModel = it },
-                                label = "Transcription Model",
-                                placeholder = "اضغط جلب الموديلات لاختيار موديل تفريغ صوتي",
-                                trailing = if (availableModels.isNotEmpty()) {
-                                    {
-                                        TextButton(onClick = { modelPickerTarget = ModelPickerTarget.OPENAI_TRANSCRIPTION }) {
-                                            Text("اختر", color = AccentCyan, fontSize = 12.sp)
-                                        }
-                                    }
-                                } else null
-                            )
-                            LtrTextField(
-                                value = openAiTranslateModel,
-                                onValueChange = { openAiTranslateModel = it },
-                                label = "Translation Model",
-                                placeholder = "اضغط جلب الموديلات لاختيار موديل ترجمة",
-                                trailing = if (availableModels.isNotEmpty()) {
-                                    {
-                                        TextButton(onClick = { modelPickerTarget = ModelPickerTarget.OPENAI_TRANSLATION }) {
-                                            Text("اختر", color = AccentCyan, fontSize = 12.sp)
-                                        }
-                                    }
-                                } else null
-                            )
-                        } else {
-                            LtrTextField(
-                                value = geminiKey,
-                                onValueChange = { geminiKey = it },
-                                label = "Gemini API Key",
-                                placeholder = "أدخل مفتاح Google AI Studio",
-                                isSecret = !showApiKey,
-                                trailing = {
-                                    IconButton(onClick = { showApiKey = !showApiKey }) {
-                                        Icon(
-                                            imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                            contentDescription = null,
-                                            tint = TextSecondary
-                                        )
-                                    }
-                                }
-                            )
-                            LtrTextField(
-                                value = geminiModel,
-                                onValueChange = { geminiModel = it },
-                                label = "Model Name",
-                                placeholder = "اضغط جلب الموديلات لاختيار موديل يدعم الصوت",
-                                trailing = if (availableModels.isNotEmpty()) {
-                                    {
-                                        TextButton(onClick = { modelPickerTarget = ModelPickerTarget.GEMINI }) {
-                                            Text("اختر", color = AccentCyan, fontSize = 12.sp)
-                                        }
-                                    }
-                                } else null
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val key = if (config.providerType == SrtProviderType.OPENAI_COMPATIBLE) openAiKey else geminiKey
-                                    onTestConnection(config.providerType, openAiBaseUrl, key)
-                                },
-                                enabled = !isFetchingModels,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (isFetchingModels) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = AccentCyan
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CloudDone,
-                                        contentDescription = null,
-                                        tint = AccentCyan,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("اختبار / جلب الموديلات", color = AccentCyan, fontSize = 11.5.sp)
-                            }
-
-                            Button(
-                                onClick = {
-                                    if (config.providerType == SrtProviderType.OPENAI_COMPATIBLE) {
-                                        onSaveOpenAiSettings(openAiBaseUrl, openAiKey, openAiTransModel, openAiTranslateModel)
-                                    } else {
-                                        onSaveGeminiSettings(geminiKey, geminiModel)
-                                    }
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AccentCyan,
-                                    contentColor = Color(0xFF04262E)
+                                Text(
+                                    text = "جارٍ تحميل ${modelOpState.fileName}",
+                                    color = TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
                                 )
-                            ) {
-                                Text("حفظ", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                TextButton(onClick = onCancelModelOp) {
+                                    Text("إلغاء", color = DangerRed, fontSize = 12.sp)
+                                }
                             }
-                        }
-
-                        connectionStatus?.let { status ->
-                            Text(
-                                text = status,
-                                color = if (status.contains("✓")) SuccessGreen else WarningAmber,
-                                fontSize = 11.5.sp
+                            LinearProgressIndicator(
+                                progress = { modelOpState.progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape),
+                                color = AccentCyan,
+                                trackColor = BorderSubtle
                             )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Security,
-                                contentDescription = null,
-                                tint = SuccessGreen,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "يُحفظ المفتاح مشفراً محلياً عبر Android Keystore (AES-256) ولا يُشارك أو يُسجّل في الـ Logs.",
+                                text = String.format(
+                                    Locale.US,
+                                    "%.1f / %.1f MB (%.0f%%)",
+                                    modelOpState.downloadedMb,
+                                    modelOpState.totalMb,
+                                    modelOpState.progress * 100f
+                                ),
                                 color = TextSecondary,
                                 fontSize = 11.sp
                             )
                         }
                     }
+
+                    is WhisperDownloadState.Importing -> {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentCyan)
+                            Text("جارٍ نسخ وفحص ${modelOpState.fileName}...", color = TextSecondary, fontSize = 12.sp)
+                        }
+                    }
+
+                    else -> Unit
+                }
+
+                // Installed models list with active radio & delete button
+                if (installedModels.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("الموديلات المثبّتة محلياً:", color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        installedModels.forEach { model ->
+                            val isSelected = settings.activeModelFileName == model.fileName ||
+                                (settings.activeModelFileName.isBlank() && model == installedModels.first())
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) AccentCyan.copy(alpha = 0.12f) else CardSurfaceVariant.copy(alpha = 0.55f))
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) AccentCyan.copy(alpha = 0.55f) else BorderSubtle,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { onSelectActiveModel(model.fileName) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = { onSelectActiveModel(model.fileName) },
+                                    colors = RadioButtonDefaults.colors(selectedColor = AccentCyan)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        Text(
+                                            text = model.fileName,
+                                            color = TextPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    Text(
+                                        text = "موجود • ${formatFileSize(model.sizeBytes)}",
+                                        color = SuccessGreen,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteModel(model.fileName) },
+                                    enabled = !jobState.isRunning && !modelBusy
+                                ) {
+                                    Icon(Icons.Rounded.Delete, "حذف", tint = DangerRed.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Optional 1-time download presets from official Hugging Face repo
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.6f))
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "أو التحميل الاختياري لمرة واحدة (huggingface.co):",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WhisperModelManager.PRESETS.forEach { preset ->
+                        val installed = installedModels.any { it.fileName == preset.fileName }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CardSurfaceVariant.copy(alpha = 0.5f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${preset.titleAr} (${preset.approxSizeLabel})",
+                                    color = TextPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = preset.fileName,
+                                        color = TextSecondary,
+                                        fontSize = 10.5.sp
+                                    )
+                                }
+                            }
+                            if (installed) {
+                                Icon(Icons.Rounded.CheckCircle, "مثبّت", tint = SuccessGreen, modifier = Modifier.size(22.dp))
+                            } else {
+                                OutlinedButton(
+                                    onClick = { onDownloadPreset(preset) },
+                                    enabled = !modelBusy && !jobState.isRunning,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.6f))
+                                ) {
+                                    Icon(Icons.Rounded.Download, null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("تحميل", color = AccentCyan, fontSize = 11.5.sp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
-            // 2. Movie / Audio Picker Card
+            // 3. Movie / Audio Picker Card
             SrtCard(title = "اختيار الفيلم أو ملف الصوت", icon = Icons.Rounded.Movie) {
                 Button(
                     onClick = onPickMediaClicked,
@@ -506,7 +467,7 @@ fun SrtScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MovieLanguage.entries.forEach { lang ->
-                        val selected = config.lastLanguage == lang
+                        val selected = settings.lastLanguage == lang
                         FilterChip(
                             selected = selected,
                             onClick = { onLanguageSelected(lang) },
@@ -532,13 +493,13 @@ fun SrtScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("مدة كل جزء صوتي (Chunk)", color = TextPrimary, fontSize = 12.5.sp)
-                    Text("${config.chunkMinutes} دقائق (تداخل 2 ثانية)", color = AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("${settings.chunkSeconds} ثانية (تداخل 2ث)", color = AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Slider(
-                    value = config.chunkMinutes.toFloat(),
-                    onValueChange = { onChunkMinutesChanged(it.roundToInt()) },
-                    valueRange = 2f..10f,
-                    steps = 7,
+                    value = settings.chunkSeconds.toFloat(),
+                    onValueChange = { onChunkSecondsChanged(it.roundToInt()) },
+                    valueRange = 60f..120f,
+                    steps = 5,
                     enabled = !jobState.isRunning,
                     colors = SliderDefaults.colors(
                         thumbColor = AccentCyan,
@@ -548,7 +509,7 @@ fun SrtScreen(
                 )
             }
 
-            // 3. Extraction Control & Progress Card
+            // 4. Extraction Control & Progress Card
             SrtCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -572,7 +533,7 @@ fun SrtScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = if (jobState.totalChunks > 0) "الجزء ${jobState.currentChunk} من ${jobState.totalChunks}" else "تحضير الصوت...",
+                                text = if (jobState.totalChunks > 0) "الجزء ${jobState.currentChunk} من ${jobState.totalChunks}" else "تحضير...",
                                 color = TextSecondary,
                                 fontSize = 11.5.sp
                             )
@@ -597,7 +558,7 @@ fun SrtScreen(
                         if (resumeInfo != null) {
                             Button(
                                 onClick = { onStartExtraction(true) },
-                                enabled = selectedMedia != null && config.isReadyForExtraction,
+                                enabled = readyToRun,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(50.dp),
@@ -619,7 +580,7 @@ fun SrtScreen(
 
                         Button(
                             onClick = { onStartExtraction(false) },
-                            enabled = selectedMedia != null && config.isReadyForExtraction,
+                            enabled = readyToRun,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp),
@@ -634,8 +595,8 @@ fun SrtScreen(
                             Icon(Icons.Rounded.PlayArrow, null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (resumeInfo != null) "بدء من جديد (تجاهل التقدم)" else "بدء استخراج ترجمة SRT بالعربي",
-                                fontSize = 15.sp,
+                                text = if (resumeInfo != null) "بدء من جديد (تجاهل التقدم)" else "بدء استخراج SRT بالعربي أوفلاين",
+                                fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -643,9 +604,12 @@ fun SrtScreen(
                 }
             }
 
-            // 4. Preview, Save & Share Card
+            // 5. Preview, Save & Share Card
             if (jobState.phase == SrtJobPhase.COMPLETED && jobState.previewCues.isNotEmpty()) {
-                SrtCard(title = "معاينة ملف SRT العربي (أول ${jobState.previewCues.size} من ${jobState.totalCues})", icon = Icons.Rounded.Subtitles) {
+                SrtCard(
+                    title = "معاينة ملف SRT العربي (أول ${jobState.previewCues.size} من ${jobState.totalCues})",
+                    icon = Icons.Rounded.Subtitles
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -672,7 +636,7 @@ fun SrtScreen(
                         ) {
                             Icon(Icons.Rounded.Share, null, tint = AccentCyan, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("مشاركة الملف", color = TextPrimary, fontSize = 13.sp)
+                            Text("مشاركة", color = TextPrimary, fontSize = 13.sp)
                         }
                     }
 
@@ -707,7 +671,7 @@ fun SrtScreen(
             }
 
             Text(
-                text = "يعمل استخراج SRT في الخلفية (dataSync) مع حفظ نتيجة كل جزء تلقائياً، ويضغط الصوت إلى AAC 16kHz Mono 40kbps دون تضخيم حجم التطبيق بـ FFmpeg.",
+                text = "المعالجة تتم محلياً 100% على معالج الهاتف (arm64-v8a) بدون رفع الصوت لأي خادم، وتُحفظ نتائج كل جزء تلقائياً للاستكمال في أي وقت.",
                 color = TextSecondary.copy(alpha = 0.85f),
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center,
@@ -716,70 +680,6 @@ fun SrtScreen(
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             )
         }
-    }
-
-    // Dynamic Model Picker Dialog
-    modelPickerTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { modelPickerTarget = null },
-            containerColor = CardSurface,
-            title = {
-                Text(
-                    text = when (target) {
-                        ModelPickerTarget.OPENAI_TRANSCRIPTION -> "اختر موديل التفريغ الصوتي"
-                        ModelPickerTarget.OPENAI_TRANSLATION -> "اختر موديل الترجمة"
-                        ModelPickerTarget.GEMINI -> "اختر موديل Gemini"
-                    },
-                    color = TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    items(availableModels) { modelId ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(CardSurfaceVariant.copy(alpha = 0.6f))
-                                .clickable {
-                                    when (target) {
-                                        ModelPickerTarget.OPENAI_TRANSCRIPTION -> openAiTransModel = modelId
-                                        ModelPickerTarget.OPENAI_TRANSLATION -> openAiTranslateModel = modelId
-                                        ModelPickerTarget.GEMINI -> geminiModel = modelId
-                                    }
-                                    modelPickerTarget = null
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Text(
-                                    text = modelId,
-                                    color = TextPrimary,
-                                    fontSize = 12.5.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (modelId.contains("whisper", true) || modelId.contains("transcribe", true)) {
-                                Icon(Icons.Rounded.CheckCircle, null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { modelPickerTarget = null }) {
-                    Text("إغلاق", color = AccentCyan)
-                }
-            }
-        )
     }
 }
 
@@ -844,38 +744,6 @@ private fun SrtBanner(
         IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
             Icon(Icons.Rounded.Close, "إغلاق", tint = TextSecondary, modifier = Modifier.size(16.dp))
         }
-    }
-}
-
-@Composable
-private fun LtrTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    placeholder: String,
-    isSecret: Boolean = false,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text(label, fontSize = 12.sp) },
-            placeholder = { Text(placeholder, fontSize = 11.5.sp, color = TextSecondary.copy(alpha = 0.7f)) },
-            singleLine = true,
-            visualTransformation = if (isSecret) PasswordVisualTransformation() else VisualTransformation.None,
-            trailingIcon = trailing,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = AccentCyan,
-                unfocusedBorderColor = BorderSubtle,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                focusedLabelColor = AccentCyan,
-                unfocusedLabelColor = TextSecondary
-            )
-        )
     }
 }
 

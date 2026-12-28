@@ -9,3 +9,8 @@
 # Keep ML Kit translation classes
 -keep class com.google.mlkit.** { *; }
 -dontwarn com.google.mlkit.**
+
+# Keep Whisper JNI bridge & callbacks
+-keep class com.offline.subtitletranslator.srt.WhisperNative { *; }
+-keep interface com.offline.subtitletranslator.srt.WhisperCallback { *; }
+-keep class * implements com.offline.subtitletranslator.srt.WhisperCallback { *; }

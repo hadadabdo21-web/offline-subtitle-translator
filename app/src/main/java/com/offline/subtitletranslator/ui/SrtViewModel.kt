@@ -7,20 +7,24 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.offline.subtitletranslator.ml.TranslationManager
 import com.offline.subtitletranslator.srt.AudioChunkExtractor
+import com.offline.subtitletranslator.srt.InstalledWhisperModel
 import com.offline.subtitletranslator.srt.MovieLanguage
+import com.offline.subtitletranslator.srt.OfflineSrtPreferences
+import com.offline.subtitletranslator.srt.OfflineSrtSettings
 import com.offline.subtitletranslator.srt.ResumeCheckpointInfo
 import com.offline.subtitletranslator.srt.SelectedMediaInfo
-import com.offline.subtitletranslator.srt.SrtApiClient
-import com.offline.subtitletranslator.srt.SrtApiConfig
 import com.offline.subtitletranslator.srt.SrtCheckpointStore
-import com.offline.subtitletranslator.srt.SrtConfigRepository
 import com.offline.subtitletranslator.srt.SrtExtractionService
 import com.offline.subtitletranslator.srt.SrtJobPhase
 import com.offline.subtitletranslator.srt.SrtJobState
-import com.offline.subtitletranslator.srt.SrtProviderType
 import com.offline.subtitletranslator.srt.SrtStateHolder
+import com.offline.subtitletranslator.srt.WhisperDownloadState
+import com.offline.subtitletranslator.srt.WhisperModelManager
+import com.offline.subtitletranslator.srt.WhisperModelPreset
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,17 +36,28 @@ import java.io.File
 
 class SrtViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val configRepository = SrtConfigRepository(application)
+    private val prefs = OfflineSrtPreferences(application)
+    private val modelManager = WhisperModelManager(application)
     private val checkpointStore = SrtCheckpointStore(application)
+    private val translationManager = TranslationManager()
 
-    val config: StateFlow<SrtApiConfig> = configRepository.configFlow
+    val settings: StateFlow<OfflineSrtSettings> = prefs.settingsFlow
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = SrtApiConfig()
+            initialValue = OfflineSrtSettings()
         )
 
     val jobState: StateFlow<SrtJobState> = SrtStateHolder.state
+
+    private val _installedModels = MutableStateFlow<List<InstalledWhisperModel>>(emptyList())
+    val installedModels: StateFlow<List<InstalledWhisperModel>> = _installedModels.asStateFlow()
+
+    private val _modelOpState = MutableStateFlow<WhisperDownloadState>(WhisperDownloadState.Idle)
+    val modelOpState: StateFlow<WhisperDownloadState> = _modelOpState.asStateFlow()
+
+    private val _mlKitReady = MutableStateFlow(false)
+    val mlKitReady: StateFlow<Boolean> = _mlKitReady.asStateFlow()
 
     private val _selectedMedia = MutableStateFlow<SelectedMediaInfo?>(null)
     val selectedMedia: StateFlow<SelectedMediaInfo?> = _selectedMedia.asStateFlow()
@@ -53,17 +68,76 @@ class SrtViewModel(application: Application) : AndroidViewModel(application) {
     private val _resumeInfo = MutableStateFlow<ResumeCheckpointInfo?>(null)
     val resumeInfo: StateFlow<ResumeCheckpointInfo?> = _resumeInfo.asStateFlow()
 
-    private val _availableModels = MutableStateFlow<List<String>>(emptyList())
-    val availableModels: StateFlow<List<String>> = _availableModels.asStateFlow()
-
-    private val _isFetchingModels = MutableStateFlow(false)
-    val isFetchingModels: StateFlow<Boolean> = _isFetchingModels.asStateFlow()
-
-    private val _connectionStatus = MutableStateFlow<String?>(null)
-    val connectionStatus: StateFlow<String?> = _connectionStatus.asStateFlow()
-
     private val _uiNotice = MutableStateFlow<String?>(null)
     val uiNotice: StateFlow<String?> = _uiNotice.asStateFlow()
+
+    private var modelOpJob: Job? = null
+
+    init {
+        refreshLocalStatus()
+    }
+
+    fun refreshLocalStatus() {
+        val list = modelManager.listInstalledModels()
+        _installedModels.value = list
+        val currentActive = settings.value.activeModelFileName
+        if (list.isNotEmpty() && list.none { it.fileName == currentActive }) {
+            viewModelScope.launch { prefs.setActiveModelFileName(list.first().fileName) }
+        }
+        viewModelScope.launch {
+            _mlKitReady.value = translationManager.isModelDownloaded()
+        }
+        refreshResumeCheckpoint()
+    }
+
+    fun selectActiveModel(fileName: String) {
+        viewModelScope.launch { prefs.setActiveModelFileName(fileName) }
+    }
+
+    fun downloadPresetModel(preset: WhisperModelPreset) {
+        if (modelOpJob?.isActive == true) return
+        modelOpJob = viewModelScope.launch {
+            val result = modelManager.downloadPreset(preset) { state ->
+                _modelOpState.value = state
+            }
+            result.onSuccess { installed ->
+                refreshLocalStatus()
+                prefs.setActiveModelFileName(installed.fileName)
+                _uiNotice.value = "تم تحميل الموديل ${installed.fileName} بنجاح ويعمل أوفلاين الآن ✓"
+            }
+        }
+    }
+
+    fun importModelFromUri(uri: Uri) {
+        if (modelOpJob?.isActive == true) return
+        modelOpJob = viewModelScope.launch {
+            val result = modelManager.importModelFromUri(uri) { state ->
+                _modelOpState.value = state
+            }
+            result.onSuccess { installed ->
+                refreshLocalStatus()
+                prefs.setActiveModelFileName(installed.fileName)
+                _uiNotice.value = "تم استيراد الموديل ${installed.fileName} بنجاح ✓"
+            }
+        }
+    }
+
+    fun cancelModelOperation() {
+        modelOpJob?.cancel()
+        modelOpJob = null
+        _modelOpState.value = WhisperDownloadState.Idle
+    }
+
+    fun deleteModel(fileName: String) {
+        if (modelManager.deleteModel(fileName)) {
+            refreshLocalStatus()
+            val remaining = _installedModels.value
+            viewModelScope.launch {
+                prefs.setActiveModelFileName(remaining.firstOrNull()?.fileName ?: "")
+            }
+            _uiNotice.value = "تم حذف الموديل $fileName وتوفير المساحة."
+        }
+    }
 
     fun onMediaPicked(uri: Uri) {
         val ctx = getApplication<Application>()
@@ -96,82 +170,17 @@ class SrtViewModel(application: Application) : AndroidViewModel(application) {
         _selectedMedia.value = _selectedMedia.value?.copy(selectedTrackIndex = trackIndex)
     }
 
+    fun setLastLanguage(language: MovieLanguage) {
+        viewModelScope.launch { prefs.setLastLanguage(language) }
+    }
+
+    fun setChunkSeconds(seconds: Int) {
+        viewModelScope.launch { prefs.setChunkSeconds(seconds) }
+    }
+
     fun refreshResumeCheckpoint() {
         val media = _selectedMedia.value ?: return
         _resumeInfo.value = checkpointStore.getResumeInfo(media.fingerprint)
-    }
-
-    fun setProviderType(type: SrtProviderType) {
-        viewModelScope.launch {
-            configRepository.saveProviderType(type)
-            _availableModels.value = emptyList()
-            _connectionStatus.value = null
-        }
-    }
-
-    fun saveOpenAiSettings(
-        baseUrl: String,
-        apiKey: String,
-        transcriptionModel: String,
-        translationModel: String
-    ) {
-        viewModelScope.launch {
-            configRepository.saveOpenAiSettings(baseUrl, apiKey, transcriptionModel, translationModel)
-            _uiNotice.value = "تم حفظ إعدادات المزوّد وتشفير المفتاح محلياً."
-        }
-    }
-
-    fun saveGeminiSettings(apiKey: String, model: String) {
-        viewModelScope.launch {
-            configRepository.saveGeminiSettings(apiKey, model)
-            _uiNotice.value = "تم حفظ إعدادات Gemini وتشفير المفتاح محلياً."
-        }
-    }
-
-    fun setChunkMinutes(minutes: Int) {
-        viewModelScope.launch { configRepository.saveChunkMinutes(minutes) }
-    }
-
-    fun setLastLanguage(language: MovieLanguage) {
-        viewModelScope.launch { configRepository.saveLastLanguage(language) }
-    }
-
-    fun testConnectionAndFetchModels(
-        providerType: SrtProviderType,
-        baseUrl: String,
-        apiKey: String
-    ) {
-        if (_isFetchingModels.value) return
-        if (apiKey.isBlank()) {
-            _connectionStatus.value = "أدخل مفتاح API أولاً لاختبار الاتصال."
-            return
-        }
-        if (providerType == SrtProviderType.OPENAI_COMPATIBLE && baseUrl.isBlank()) {
-            _connectionStatus.value = "أدخل رابط Base URL أولاً."
-            return
-        }
-
-        _isFetchingModels.value = true
-        _connectionStatus.value = "جارٍ اختبار الاتصال وجلب الموديلات المتاحة..."
-        viewModelScope.launch {
-            runCatching {
-                when (providerType) {
-                    SrtProviderType.OPENAI_COMPATIBLE -> SrtApiClient.fetchOpenAiModels(baseUrl, apiKey)
-                    SrtProviderType.GEMINI -> SrtApiClient.fetchGeminiModels(apiKey)
-                }
-            }.onSuccess { models ->
-                _availableModels.value = models
-                _connectionStatus.value = if (models.isEmpty()) {
-                    "تم الاتصال بنجاح، لكن لم يُرجع الخادم قائمة موديلات."
-                } else {
-                    "الاتصال ناجح ✓ — تم جلب ${models.size} موديلاً متاحاً."
-                }
-            }.onFailure { err ->
-                _availableModels.value = emptyList()
-                _connectionStatus.value = err.localizedMessage ?: "فشل اختبار الاتصال بالخادم."
-            }
-            _isFetchingModels.value = false
-        }
     }
 
     fun startExtraction(resume: Boolean) {
@@ -181,12 +190,18 @@ class SrtViewModel(application: Application) : AndroidViewModel(application) {
             _uiNotice.value = "اختر ملف فيديو أو صوت أولاً."
             return
         }
-        val currentConfig = config.value
-        if (!currentConfig.isReadyForExtraction) {
-            _uiNotice.value = "أكمل إعدادات مزوّد الـ API (المفتاح والموديلات) واضغط حفظ أولاً."
+        val activeModel = modelManager.getModelFile(settings.value.activeModelFileName)
+            ?: _installedModels.value.firstOrNull()?.let { File(it.absolutePath) }
+        if (activeModel == null) {
+            _uiNotice.value = "استورد أو حمّل ملف موديل Whisper (.bin) لمرة واحدة أولاً."
+            return
+        }
+        if (!_mlKitReady.value) {
+            _uiNotice.value = "حمّل حزمة ML Kit (EN → AR) لمرة واحدة من تبويب «ترجمة لايف» أولاً."
             return
         }
 
+        val currentSettings = settings.value
         val intent = Intent(ctx, SrtExtractionService::class.java).apply {
             action = SrtExtractionService.ACTION_START
             putExtra(SrtExtractionService.EXTRA_MEDIA_URI, media.uri)
@@ -195,8 +210,10 @@ class SrtViewModel(application: Application) : AndroidViewModel(application) {
             putExtra(SrtExtractionService.EXTRA_DURATION_MS, media.durationMs)
             putExtra(SrtExtractionService.EXTRA_TRACK_INDEX, media.selectedTrackIndex)
             putExtra(SrtExtractionService.EXTRA_FINGERPRINT, media.fingerprint)
-            putExtra(SrtExtractionService.EXTRA_LANGUAGE_CODE, currentConfig.lastLanguage.code ?: "")
-            putExtra(SrtExtractionService.EXTRA_LANGUAGE_LABEL, currentConfig.lastLanguage.labelAr)
+            putExtra(SrtExtractionService.EXTRA_LANGUAGE_CODE, currentSettings.lastLanguage.code)
+            putExtra(SrtExtractionService.EXTRA_TRANSLATE_TO_EN, currentSettings.lastLanguage.translateToEnglish)
+            putExtra(SrtExtractionService.EXTRA_MODEL_FILE, activeModel.name)
+            putExtra(SrtExtractionService.EXTRA_CHUNK_SECONDS, currentSettings.chunkSeconds)
             putExtra(SrtExtractionService.EXTRA_RESUME, resume)
         }
         ContextCompat.startForegroundService(ctx, intent)
@@ -248,10 +265,21 @@ class SrtViewModel(application: Application) : AndroidViewModel(application) {
         _uiNotice.value = null
     }
 
+    fun dismissModelError() {
+        if (_modelOpState.value is WhisperDownloadState.Error) {
+            _modelOpState.value = WhisperDownloadState.Idle
+        }
+    }
+
     fun dismissError() {
         SrtStateHolder.update {
             if (it.phase == SrtJobPhase.ERROR) it.copy(phase = SrtJobPhase.IDLE, errorMessage = null)
             else it.copy(errorMessage = null)
         }
+    }
+
+    override fun onCleared() {
+        translationManager.close()
+        super.onCleared()
     }
 }

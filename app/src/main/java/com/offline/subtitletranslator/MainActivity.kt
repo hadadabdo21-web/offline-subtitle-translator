@@ -116,6 +116,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Manual Whisper .bin model import via SAF (*/* so .bin files are never hidden)
+    private val openModelLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            srtViewModel.importModelFromUri(uri)
+        }
+    }
+
     private val createSrtLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/x-subrip")
     ) { uri ->
@@ -136,14 +145,14 @@ class MainActivity : ComponentActivity() {
             val translationState by viewModel.translationState.collectAsStateWithLifecycle()
             val uiMessage by viewModel.uiMessage.collectAsStateWithLifecycle()
 
-            val srtConfig by srtViewModel.config.collectAsStateWithLifecycle()
+            val srtSettings by srtViewModel.settings.collectAsStateWithLifecycle()
             val srtJobState by srtViewModel.jobState.collectAsStateWithLifecycle()
+            val srtInstalledModels by srtViewModel.installedModels.collectAsStateWithLifecycle()
+            val srtModelOpState by srtViewModel.modelOpState.collectAsStateWithLifecycle()
+            val srtMlKitReady by srtViewModel.mlKitReady.collectAsStateWithLifecycle()
             val srtMedia by srtViewModel.selectedMedia.collectAsStateWithLifecycle()
             val srtInspecting by srtViewModel.isInspectingMedia.collectAsStateWithLifecycle()
             val srtResume by srtViewModel.resumeInfo.collectAsStateWithLifecycle()
-            val srtModels by srtViewModel.availableModels.collectAsStateWithLifecycle()
-            val srtFetching by srtViewModel.isFetchingModels.collectAsStateWithLifecycle()
-            val srtConnStatus by srtViewModel.connectionStatus.collectAsStateWithLifecycle()
             val srtNotice by srtViewModel.uiNotice.collectAsStateWithLifecycle()
 
             var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -159,7 +168,6 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .safeDrawingPadding()
                         ) {
-                            // Top RTL segmented tab bar
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -184,7 +192,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         selectedTab = 1
-                                        srtViewModel.refreshResumeCheckpoint()
+                                        srtViewModel.refreshLocalStatus()
                                     }
                                 )
                             }
@@ -235,23 +243,24 @@ class MainActivity : ComponentActivity() {
                                     )
                                 } else {
                                     SrtScreen(
-                                        config = srtConfig,
+                                        settings = srtSettings,
                                         jobState = srtJobState,
+                                        installedModels = srtInstalledModels,
+                                        modelOpState = srtModelOpState,
+                                        mlKitReady = srtMlKitReady,
                                         selectedMedia = srtMedia,
                                         isInspectingMedia = srtInspecting,
                                         resumeInfo = srtResume,
-                                        availableModels = srtModels,
-                                        isFetchingModels = srtFetching,
-                                        connectionStatus = srtConnStatus,
                                         uiNotice = srtNotice,
+                                        onImportModelClicked = { openModelLauncher.launch(arrayOf("*/*")) },
+                                        onDownloadPreset = srtViewModel::downloadPresetModel,
+                                        onCancelModelOp = srtViewModel::cancelModelOperation,
+                                        onSelectActiveModel = srtViewModel::selectActiveModel,
+                                        onDeleteModel = srtViewModel::deleteModel,
                                         onPickMediaClicked = { openMediaLauncher.launch(arrayOf("*/*")) },
                                         onAudioTrackSelected = srtViewModel::selectAudioTrack,
                                         onLanguageSelected = srtViewModel::setLastLanguage,
-                                        onChunkMinutesChanged = srtViewModel::setChunkMinutes,
-                                        onProviderTypeSelected = srtViewModel::setProviderType,
-                                        onSaveOpenAiSettings = srtViewModel::saveOpenAiSettings,
-                                        onSaveGeminiSettings = srtViewModel::saveGeminiSettings,
-                                        onTestConnection = srtViewModel::testConnectionAndFetchModels,
+                                        onChunkSecondsChanged = srtViewModel::setChunkSeconds,
                                         onStartExtraction = srtViewModel::startExtraction,
                                         onCancelExtraction = { srtViewModel.cancelExtraction(this@MainActivity) },
                                         onSaveSrtClicked = {
@@ -259,6 +268,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onShareSrtClicked = { shareGeneratedSrt() },
                                         onDismissNotice = srtViewModel::dismissNotice,
+                                        onDismissModelError = srtViewModel::dismissModelError,
                                         onDismissError = srtViewModel::dismissError
                                     )
                                 }
@@ -273,7 +283,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshModelsAndPermissions()
-        srtViewModel.refreshResumeCheckpoint()
+        srtViewModel.refreshLocalStatus()
     }
 
     private fun shareGeneratedSrt() {

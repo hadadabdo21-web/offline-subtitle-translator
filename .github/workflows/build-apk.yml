@@ -22,6 +22,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Install Android NDK 27.2 & CMake 3.22.1 for whisper.cpp
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -30,7 +35,7 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Debug APK (arm64-v8a)
+      - name: Build Debug APK (arm64-v8a + whisper.cpp)
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK as Workflow Artifact
@@ -46,7 +51,7 @@ jobs:
           tag_name: latest-debug-apk
           name: "مترجم الفيديو أوفلاين (APK جاهز للتثبيت)"
           body: |
-            نسخة `app-debug.apk` مبنية تلقائياً عبر GitHub Actions لمعمارية `arm64-v8a` (مهيأة لهاتف Samsung Galaxy A53 5G).
+            نسخة `app-debug.apk` مبنية تلقائياً عبر GitHub Actions لمعمارية `arm64-v8a` (مهيأة لهاتف Samsung Galaxy A53 5G) وتتضمن محرك `whisper.cpp` (v1.9.6) لاستخراج ملفات SRT أوفلاين بالكامل.
             - آخر تحديث: Build #${{ github.run_number }} (`${{ github.sha }}`)
             - قم بتحميل ملف `app-debug.apk` مباشرة وتثبيته دون الحاجة لفك الضغط.
           files: app/build/outputs/apk/debug/app-debug.apk

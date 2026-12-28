@@ -40,8 +40,8 @@ class SrtCheckpointStore(private val context: Context) {
         sizeBytes: Long,
         durationMs: Long,
         selectedTrackIndex: Int,
-        languageCode: String?,
-        chunkMinutes: Int,
+        languageCode: String,
+        chunkSeconds: Int,
         overlapSeconds: Int,
         totalChunks: Int
     ) {
@@ -51,8 +51,8 @@ class SrtCheckpointStore(private val context: Context) {
             put("sizeBytes", sizeBytes)
             put("durationMs", durationMs)
             put("selectedTrackIndex", selectedTrackIndex)
-            put("languageCode", languageCode ?: "")
-            put("chunkMinutes", chunkMinutes)
+            put("languageCode", languageCode)
+            put("chunkSeconds", chunkSeconds)
             put("overlapSeconds", overlapSeconds)
             put("totalChunks", totalChunks)
         }
@@ -117,13 +117,13 @@ class SrtCheckpointStore(private val context: Context) {
                 f.isFile && f.name.startsWith("chunk_") && f.name.endsWith(".json")
             }?.size ?: 0
             if (completed == 0 || completed >= totalChunks) return null
-            val langRaw = meta.optString("languageCode", "")
+            val langRaw = meta.optString("languageCode", "auto")
             ResumeCheckpointInfo(
                 fingerprint = fingerprint,
                 completedChunks = completed,
                 totalChunks = totalChunks,
                 selectedTrackIndex = meta.optInt("selectedTrackIndex", 0),
-                languageCode = langRaw.ifEmpty { null }
+                languageCode = langRaw.ifBlank { "auto" }
             )
         }.getOrNull()
     }
